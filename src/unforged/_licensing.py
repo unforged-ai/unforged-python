@@ -283,6 +283,19 @@ class Licensing:
         """The versions of the offline binaries you can download (online only)."""
         return Releases.from_dict(self._online().request("GET", "/licensing/releases").json())
 
+    def developer(self) -> Dict[str, Any]:
+        """Your developer licence, if you have one, and whether you can take one (online only)."""
+        return self._online().request("GET", "/licensing/developer").json()
+
+    def take_developer(self) -> ShortLivedLicence:
+        """Take a developer licence, to build against the offline binaries (online only)."""
+        return ShortLivedLicence.from_dict(self._online().request("POST", "/licensing/developer").json())
+
+    def release_pack(self, version: str, platform: str) -> Dict[str, Any]:
+        """Links to every file of a release for one platform, such as ``linux-x86_64`` (online only)."""
+        path = f"/licensing/releases/{_seg(version, 'version')}/packs/{_seg(platform, 'platform')}"
+        return self._online().request("GET", path).json()
+
     def release_file(self, version: str, name: str) -> ReleaseFileLink:
         """A short-lived link to one file of a release; ``version`` may be ``latest`` (online only)."""
         path = f"/licensing/releases/{_seg(version, 'version')}/files/{_seg(name, 'file name')}"

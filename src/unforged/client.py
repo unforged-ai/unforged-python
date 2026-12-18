@@ -9,6 +9,7 @@ from ._folio import OFFLINE_MESSAGE, HostedFolio
 from ._hosted import HostedNib
 from ._http import Transport, base_url_for
 from ._licensing import LicenceServer, Licensing
+from ._loupe import DEFAULT_LOCAL_URL, Loupe
 from ._offline import OfflineNib, ReferenceSource
 from ._sig import HostedSig
 
@@ -16,7 +17,7 @@ MODES = ("hosted", "offline")
 
 
 class Unforged:
-    """One client for Nib, Folio and your licences: ``Unforged(api_key=...)`` online, or ``Unforged(mode="offline")``."""
+    """One client for Nib, Loupe, Folio, Sig and your licences: ``Unforged(api_key=...)`` online, or ``Unforged(mode="offline")``."""
 
     def __init__(
         self,
@@ -30,6 +31,8 @@ class Unforged:
         timeout: Optional[float] = None,
         max_retries: int = 2,
         binary: Optional[Union[str, "os.PathLike[str]"]] = None,
+        loupe_binary: Optional[Union[str, "os.PathLike[str]"]] = None,
+        local_url: Optional[str] = None,
         licence: Optional[Union[str, "os.PathLike[str]"]] = None,
         reference_source: Optional[ReferenceSource] = None,
         temp_dir: Optional[Union[str, "os.PathLike[str]"]] = None,
@@ -66,8 +69,19 @@ class Unforged:
                 templates=[os.fspath(t) for t in templates],
                 auto_approve=auto_approve,
                 timeout=timeout,
-                # a machine that only gives licences has no Nib on it
-                binary_optional=server.installed(),
+            )
+            self.loupe = Loupe(
+                local=Transport(
+                    api_key or os.environ.get("UNFORGED_API_KEY") or "",
+                    local_url or os.environ.get("UNFORGED_LOCAL_URL") or DEFAULT_LOCAL_URL,
+                    api_version=api_version or os.environ.get("UNFORGED_API_VERSION"),
+                    timeout=timeout or 60.0,
+                    max_retries=max_retries,
+                ),
+                binary=os.fspath(loupe_binary) if loupe_binary else None,
+                licence=os.fspath(licence) if licence else None,
+                temp_dir=os.fspath(temp_dir) if temp_dir else None,
+                timeout=timeout,
             )
             self._http: Optional[Transport] = None
             self._folio: Optional[HostedFolio] = None
@@ -91,6 +105,7 @@ class Unforged:
             max_retries=max_retries,
         )
         self.nib = HostedNib(self._http)
+        self.loupe = Loupe(http=self._http)
         self._folio = HostedFolio(self._http)
         self._platform = Platform(self._http)
         self._sig = HostedSig(self._http)

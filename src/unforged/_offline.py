@@ -134,14 +134,8 @@ class OfflineNib:
         templates: Sequence[str] = (),
         auto_approve: bool = False,
         timeout: Optional[float] = None,
-        binary_optional: bool = False,
     ) -> None:
-        self.binary: Optional[str] = None
-        try:
-            self.binary = find_binary(binary)
-        except errors.OfflineError:
-            if not binary_optional:
-                raise
+        self.binary: Optional[str] = binary
         self.licence_file, self._licence_text = _licence(licence)
         self.templates = [os.fspath(t) for t in templates]
         self.auto_approve = auto_approve
@@ -300,16 +294,7 @@ class OfflineNib:
             d = json.loads(out)
         except ValueError:
             raise errors.OfflineError("the offline binary's answer wasn't JSON", stderr=out[:500]) from None
-        return Licence(
-            customer=d.get("issued_to", ""),
-            id=d.get("id", ""),
-            trial=d.get("kind") == "trial",
-            commands=list(d.get("includes") or []),
-            term_start=d.get("valid_from", ""),
-            term_end=d.get("valid_until", ""),
-            stops=d.get("works_until", ""),
-            for_name=d.get("for"),
-        )
+        return licence_from(d)
 
     def signer_match(self, *args: Any, **kwargs: Any) -> Any:
         raise errors.NotSupportedError("signer match isn't in the offline binary yet")
@@ -333,6 +318,19 @@ class OfflineNib:
             for line in stderr.splitlines():
                 warnings.warn(line, LicenceNotice, stacklevel=3)
         return out
+
+
+def licence_from(d: Mapping[str, Any]) -> Licence:
+    return Licence(
+        customer=d.get("issued_to", ""),
+        id=d.get("id", ""),
+        trial=d.get("kind") == "trial",
+        commands=list(d.get("includes") or []),
+        term_start=d.get("valid_from", ""),
+        term_end=d.get("valid_until", ""),
+        stops=d.get("works_until", ""),
+        for_name=d.get("for"),
+    )
 
 
 def _licence(given: Optional[str]) -> "tuple[Optional[str], Optional[str]]":

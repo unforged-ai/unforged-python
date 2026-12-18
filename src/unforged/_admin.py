@@ -189,26 +189,27 @@ class Settings:
 
 
 class Webhooks:
-    """Where we send check results as they happen."""
+    """Where we send a product's events as they happen."""
 
-    def __init__(self, http: Transport) -> None:
+    def __init__(self, http: Transport, base: str = "/nib/webhooks") -> None:
         self._http = http
+        self._base = base
 
     def list(self) -> List[Webhook]:
-        r = self._http.request("GET", "/nib/webhooks").json()
+        r = self._http.request("GET", self._base).json()
         return [Webhook.from_dict(w) for w in r.get("webhooks") or []]
 
     def create(self, url: str, events: Sequence[str]) -> Webhook:
         """Add an endpoint; we send it a test event first, and its ``secret`` is shown only now."""
-        r = self._http.request("POST", "/nib/webhooks", json_body={"url": url, "events": list(events)})
+        r = self._http.request("POST", self._base, json_body={"url": url, "events": list(events)})
         return Webhook.from_dict(r.json())
 
     def delete(self, webhook: Union[Webhook, str]) -> None:
-        self._http.request("DELETE", f"/nib/webhooks/{_seg(_wid(webhook), 'webhook')}")
+        self._http.request("DELETE", f"{self._base}/{_seg(_wid(webhook), 'webhook')}")
 
     def roll_secret(self, webhook: Union[Webhook, str]) -> Webhook:
         """Replace the signing secret; the new one is shown only now."""
-        r = self._http.request("POST", f"/nib/webhooks/{_seg(_wid(webhook), 'webhook')}/secret/roll")
+        r = self._http.request("POST", f"{self._base}/{_seg(_wid(webhook), 'webhook')}/secret/roll")
         return Webhook.from_dict(r.json())
 
     def deliveries(self, webhook: Union[Webhook, str], *, limit: int = 50) -> Iterator[WebhookDelivery]:
@@ -217,7 +218,7 @@ class Webhooks:
         while True:
             r = self._http.request(
                 "GET",
-                f"/nib/webhooks/{_seg(_wid(webhook), 'webhook')}/deliveries",
+                f"{self._base}/{_seg(_wid(webhook), 'webhook')}/deliveries",
                 params={"cursor": cursor, "limit": limit},
             ).json()
             for d in r.get("deliveries") or []:
@@ -226,12 +227,16 @@ class Webhooks:
             if not cursor:
                 return
 
+    def test(self, webhook: Union[Webhook, str]) -> Dict[str, Any]:
+        """Send the endpoint a test event and say how it answered."""
+        return self._http.request("POST", f"{self._base}/{_seg(_wid(webhook), 'webhook')}/test").json()
+
     def redeliver(self, webhook: Union[Webhook, str], delivery: Union[WebhookDelivery, str]) -> None:
         """Send a delivery's event again."""
         did = delivery.id if isinstance(delivery, WebhookDelivery) else delivery
         self._http.request(
             "POST",
-            f"/nib/webhooks/{_seg(_wid(webhook), 'webhook')}/deliveries/{_seg(did, 'delivery')}/redeliver",
+            f"{self._base}/{_seg(_wid(webhook), 'webhook')}/deliveries/{_seg(did, 'delivery')}/redeliver",
         )
 
 

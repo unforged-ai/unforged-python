@@ -1,6 +1,8 @@
-"""Unforged for Python: Nib signature checks, online or offline, Folio records and your licences."""
+"""Unforged for Python: Nib, Loupe, Folio, Sig and your licences, online or offline."""
 
-from . import webhooks
+from . import loupe_models, webhooks
+from ._folio_storage import Export, Link, Pin, Upload
+from ._loupe import Declared, DepositSource
 from ._files import PartName, Url
 from ._offline import LicenceNotice
 from ._version import __version__
@@ -103,6 +105,13 @@ from .models import (
 
 __all__ = [
     "Unforged",
+    "loupe_models",
+    "Declared",
+    "DepositSource",
+    "Upload",
+    "Export",
+    "Link",
+    "Pin",
     "Url",
     "PartName",
     "webhooks",

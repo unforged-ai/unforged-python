@@ -4,26 +4,41 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "unforged"
-version = "0.1.0"
-description = "Unforged for Python: check signatures with Nib, online or fully offline, and keep records in Folio."
+dynamic = ["version"]
+description = "Unforged for Python: check signatures with Nib and documents with Loupe, online or offline, plus Folio and Sig."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Unforged Ltd" }]
+keywords = ["unforged", "signature verification", "document fraud", "fraud detection", "loupe", "nib"]
 dependencies = []
 classifiers = [
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
     "Typing :: Typed",
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Topic :: Office/Business :: Financial",
+    "Topic :: Security",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
 ]
 
 [project.urls]
 Homepage = "https://unforged.ai"
-Documentation = "https://unforged.ai/nib/docs"
+Documentation = "https://unforged.ai/docs"
+Source = "https://github.com/unforged-ai/unforged-python"
+Changelog = "https://github.com/unforged-ai/unforged-python/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 unforged = ["py.typed"]
+
+[tool.setuptools.dynamic]
+version = { attr = "unforged._version.__version__" }

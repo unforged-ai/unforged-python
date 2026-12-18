@@ -218,6 +218,22 @@ class Checks:
             accept="image/png",
         ).body
 
+    def specimen_page_image(self, job_id: str, index: int, n: int) -> bytes:
+        """A signer match's ``n``-th specimen page, to mark a signature on, as PNG bytes."""
+        return self._http.request(
+            "GET",
+            f"/nib/checks/{_path(job_id)}/items/{int(index)}/specimen-pages/{int(n)}/image",
+            accept="image/png",
+        ).body
+
+    def document_signature_image(self, job_id: str, index: int, d: int, s: int) -> bytes:
+        """Signature ``s`` found on document ``d`` of a signer match, as PNG bytes."""
+        return self._http.request(
+            "GET",
+            f"/nib/checks/{_path(job_id)}/items/{int(index)}/documents/{int(d)}/signatures/{int(s)}/image",
+            accept="image/png",
+        ).body
+
     def _pages(self, path: str, key: str, params: Mapping[str, Any], limit: int) -> Iterator[Any]:
         cursor = None
         while True:

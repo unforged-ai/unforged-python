@@ -199,7 +199,7 @@ class OfflineTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=False), mock.patch("shutil.which", return_value=None):
             os.environ.pop("UNFORGED_NIB_BINARY", None)
             with self.assertRaises(unforged.OfflineError):
-                Unforged.offline()
+                Unforged.offline().nib.licence()
         c = Unforged.offline(binary=os.path.join(self.tmp.name, "nope"))
         with self.assertRaises(unforged.OfflineError):
             c.nib.licence()

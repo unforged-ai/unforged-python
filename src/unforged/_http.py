@@ -115,11 +115,9 @@ class Transport:
         if json_body is not None:
             body = json.dumps(json_body).encode()
             content_type = "application/json"
-        hdrs = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Accept": accept,
-            "User-Agent": self.user_agent,
-        }
+        hdrs = {"Accept": accept, "User-Agent": self.user_agent}
+        if self.api_key:
+            hdrs["Authorization"] = f"Bearer {self.api_key}"
         if self.api_version:
             hdrs["Unforged-Version"] = self.api_version
         if self.org:
@@ -159,6 +157,7 @@ class Transport:
             if (
                 isinstance(err, errors.WrongRegionError)
                 and not followed_region
+                and self._may_follow(self.base_url)
                 and self._may_follow(err.api_host)
             ):
                 self.base_url = str(err.api_host).rstrip("/")
