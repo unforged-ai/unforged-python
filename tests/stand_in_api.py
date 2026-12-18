@@ -30,6 +30,7 @@ class State:
         self.check_files: Dict[Tuple[str, int], Tuple[str, bytes]] = {}
         self.folio = Folio(self)
         self.admin = Admin()
+        self.loupe = LoupeStandIn()
         self.lock = threading.Lock()
 
 
@@ -148,6 +149,12 @@ def make_handler(state: State) -> type:
             return {p.get_param("name", header="content-disposition"): (p.get_filename(), p.get_payload(decode=True))
                     for p in msg.iter_parts()}
 
+        def part_list(self, raw: bytes) -> List[Tuple[str, Optional[str], bytes]]:
+            msg = email.parser.BytesParser(policy=email.policy.HTTP).parsebytes(
+                b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + raw)
+            return [(p.get_param("name", header="content-disposition"), p.get_filename(), p.get_payload(decode=True))
+                    for p in msg.iter_parts()]
+
         def route(self) -> None:
             if self.headers.get("Authorization", "") in ("", "Bearer "):
                 return self.problem(401, "unauthorized", "send your API key as a bearer token")
@@ -157,6 +164,11 @@ def make_handler(state: State) -> type:
             with state.lock:
                 a = state.admin.handle(m, p, q, {k.lower(): v for k, v in self.headers.items()}, self.body())
                 if a is not None:
+                    return self.send(a.status, a.payload, a.headers, a.ctype)
+                if p.startswith("/loupe/"):
+                    raw = self.body()
+                    multi = "multipart" in self.headers.get("Content-Type", "")
+                    a = state.loupe.handle(m, p, q, b"" if multi else raw, self.part_list(raw) if multi else [])
                     return self.send(a.status, a.payload, a.headers, a.ctype)
                 if p.startswith("/folio/"):
                     a = state.folio.handle(m, p, q, {k.lower(): v for k, v in self.headers.items()}, self.body())
@@ -1238,6 +1250,94 @@ class Admin:
                 rows = [e for e in rows if (e["action"].startswith(act[:-1]) if act.endswith("*") else e["action"] == act)]
             return Answer(200, {"entries": rows, "next_cursor": None})
         return None
+
+
+class LoupeStandIn:
+    """Loupe checks, cases and upload links. A document whose bytes say "edited" is found to be fraud."""
+
+    def __init__(self) -> None:
+        self.checks: Dict[str, Dict[str, Any]] = {}
+        self.cases: Dict[str, Dict[str, Any]] = {}
+
+    @staticmethod
+    def new_id(prefix: str) -> str:
+        return prefix + uuid.uuid4().hex[:26]
+
+    def handle(self, m: str, p: str, q: Dict[str, str], raw: bytes, parts: List[Tuple[str, Optional[str], bytes]]) -> Answer:
+        try:
+            return self.route(m, p, q, raw, parts)
+        except Answer as e:
+            return e
+
+    def run(self, docs: List[Tuple[Optional[str], bytes]], case: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        fraud = any(b"edited" in d for _, d in docs)
+        result = {
+            "verdict": "REJECT" if fraud else "AUTO_APPROVE",
+            "probability": 0.97 if fraud else 0.03,
+            "top_reasons": ["The closing balance doesn't follow from the transactions"] if fraud else [],
+            "documents": [{"index": i, "name": n, "kind": "bank_statement", "verdict": "REJECT" if b"edited" in d else "AUTO_APPROVE"}
+                          for i, (n, d) in enumerate(docs)],
+            "signals": [{"name": "balance_continuity", "severity": "high"}] if fraud else [],
+        }
+        c = {
+            "id": self.new_id("lck_"), "status": "completed", "created_at": now(), "completed_at": now(),
+            "documents": [{"index": i, "name": n or f"document-{i + 1}", "size_bytes": len(d)} for i, (n, d) in enumerate(docs)],
+            "result": result, "review": None, "summary": None,
+            "case": {"case_id": case["id"], "round": len(case["rounds"]) + 1} if case else None,
+        }
+        self.checks[c["id"]] = c
+        return c
+
+    def route(self, m: str, p: str, q: Dict[str, str], raw: bytes, parts: List[Tuple[str, Optional[str], bytes]]) -> Answer:
+        body = (lambda: json.loads(raw or b"{}"))
+        docs = [(n, d) for k, n, d in parts if k == "file"]
+        if m == "POST" and p == "/loupe/checks":
+            return Answer(202, self.run(docs))
+        if m == "GET" and p == "/loupe/checks":
+            return Answer(200, {"checks": list(reversed(self.checks.values()))[: int(q.get("limit", 50))], "next_cursor": None})
+        if mm := re.fullmatch(r"/loupe/checks/([^/]+)(/review|/summary)?", p):
+            c = self.checks.get(mm[1])
+            if not c:
+                raise _problem(404, "not_found", "check not found")
+            if mm[2] == "/review":
+                c["review"] = {**body(), "by": "api_key:key_test", "at": now()}
+            if mm[2] == "/summary":
+                return Answer(200, {"summary": {"wrong": "Nothing stands out.", "fine": "The sums add up and the dates run on.",
+                                                "questions": [], "written_at": now()}})
+            return Answer(200, c)
+        if m == "POST" and p == "/loupe/cases":
+            b = body()
+            case = {"id": self.new_id("cas_"), "object": "loupe.case", "status": "to_decide", "applicant": b.get("applicant"),
+                    "introducer": None, "fraud_type": b.get("fraud_type"), "nothing_back": False, "chase_on": None,
+                    "matter_id": None, "rounds": [], "requests": [], "review": None, "created_by": "api_key:key_test",
+                    "created_at": now(), "history": []}
+            self.cases[case["id"]] = case
+            return Answer(201, case)
+        if m == "GET" and p == "/loupe/cases":
+            return Answer(200, {"cases": list(self.cases.values()), "next_cursor": None})
+        if mm := re.fullmatch(r"/loupe/cases/([^/]+)(/rounds|/requests|/review|/suggestions)?", p):
+            case = self.cases.get(mm[1])
+            if not case:
+                raise _problem(404, "not_found", "case not found")
+            if mm[2] == "/rounds":
+                c = self.run(docs, case)
+                case["rounds"].append({"round": len(case["rounds"]) + 1, "check_id": c["id"], "status": "completed",
+                                       "created_at": now(), "channel": "api", "replaces": [], "replaced": []})
+                return Answer(202, c)
+            if mm[2] == "/requests":
+                ask = {**body(), "id": self.new_id("lrq_"), "url": "https://unforged.ai/u/standin", "sent": True,
+                       "created_at": now(), "chase_on": None, "answered": False}
+                case["requests"].append(ask)
+                return Answer(201, ask)
+            if mm[2] == "/review":
+                case["status"] = "decided"
+                case["review"] = {**body(), "by": "api_key:key_test", "at": now()}
+            if mm[2] == "/suggestions":
+                return Answer(200, {"suggestions": [{"ask": "three_months_statements", "why": "Only one month came in"}]})
+            return Answer(200, case)
+        if m == "POST" and p == "/loupe/requests":
+            return Answer(201, {**body(), "id": self.new_id("lrq_"), "url": "https://unforged.ai/u/standin", "status": "open"})
+        raise _problem(404, "not_found", f"no route {m} {p}")
 
 
 def serve(port: int = 0) -> Tuple[ThreadingHTTPServer, str]:

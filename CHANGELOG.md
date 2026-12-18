@@ -11,6 +11,7 @@
   amounts are in pence, `yearly_income` included.
 - Offline Loupe runs `unforged-loupe check`, or talks to your local API for the queue, cases and
   reviews. An offline client no longer needs `unforged-nib` installed until you make a Nib call.
+- Examples for Loupe, and a shorter README.
 - Folio: files over 50 MB go up in parts with `folio.uploads.file()`. Also exports, pins,
   imports, download links, restores from the archive, folder protection and renaming, storage
   usage, residency and access grants.
