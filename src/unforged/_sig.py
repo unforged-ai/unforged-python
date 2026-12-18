@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from . import _files
 from ._files import FileInput
+from ._admin import Webhooks as ProductWebhooks
 from ._http import Transport, multipart
 from .models import (
     SigCopyCheck,
@@ -83,7 +84,7 @@ class HostedSig:
 
     def __init__(self, http: Transport) -> None:
         self._http = http
-        self.webhooks = SigWebhooks(http)
+        self.webhooks = ProductWebhooks(http, "/sig/webhooks")
 
     def create_package(
         self,
@@ -240,6 +241,27 @@ class HostedSig:
         if cls:
             body["folio_class"] = cls
         return SigSettings.from_dict(self._http.request("PUT", "/sig/settings", json_body=body).json())
+
+    def copy_package(self, package: PackageArg) -> SigPackage:
+        """Start a new draft from a package, with its documents, signers and fields."""
+        return SigPackage.from_dict(self._http.request("POST", f"/sig/packages/{_pid(package)}/copy").json())
+
+    def save_draft(self, package: PackageArg, **draft: Any) -> SigPackage:
+        """Save a draft's ``title``, ``message``, ``signers``, ``fields`` and the rest; ``send=True`` sends it."""
+        r = self._http.request("PUT", f"/sig/packages/{_pid(package)}/draft", json_body=draft)
+        return SigPackage.from_dict(r.json())
+
+    def counts(self) -> Dict[str, Any]:
+        """Packages with signers, waiting for review, drafts, and signed this month."""
+        return self._http.request("GET", "/sig/counts").json()
+
+    def return_settings(self) -> Dict[str, Any]:
+        """Where signers go once they've finished, and the sites allowed to send them back."""
+        return self._http.request("GET", "/sig/settings/return").json()
+
+    def set_return_settings(self, *, default_url: Optional[str], origins: Sequence[str] = ()) -> Dict[str, Any]:
+        body = {"default_url": default_url, "origins": list(origins)}
+        return self._http.request("PUT", "/sig/settings/return", json_body=body).json()
 
     def usage(self, period: str = "current") -> SigUsage:
         """Documents signed and the charge so far, for ``current`` or a month like ``2026-10``."""

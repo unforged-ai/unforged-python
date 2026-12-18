@@ -26,6 +26,9 @@ from typing import (
 from . import _files, errors
 from ._files import FileInput
 from ._http import Transport
+from ._folio_storage import Exports, Imports, Link, Pins, Storage, Uploads
+from ._model import build
+from ._admin import Webhooks as ProductWebhooks
 from .models import (
     Activity,
     Approval,
@@ -194,8 +197,8 @@ class Records:
         )
         if len(data) > MAX_DIRECT_BYTES:
             raise errors.InvalidRequestError(
-                "this file is over 50 MB, the most we take in one request; get in touch and "
-                "we'll set you up for larger files",
+                "this file is over 50 MB, the most we take in one request; file it with "
+                "folio.uploads.file(path, ...) instead",
                 code="too_large",
             )
         r = self._http.request(
@@ -397,6 +400,49 @@ class Records:
             json_body=_why(reason_code, reason_text),
         )
         return Approval.from_dict(r.json())
+
+    def link(
+        self,
+        record_id: str,
+        *,
+        seconds: Optional[int] = None,
+        reason: ReasonArg = None,
+        reason_code: Optional[str] = None,
+        reason_text: Optional[str] = None,
+    ) -> Link:
+        """A link anyone holding it can download the record through, for ``seconds``."""
+        r = self._http.request(
+            "POST",
+            f"/folio/records/{_seg(record_id, 'record_id')}/link",
+            json_body={k: v for k, v in {"seconds": seconds}.items() if v is not None},
+            headers=_reason_headers(reason, reason_code, reason_text),
+        )
+        return build(Link, r.json())
+
+    def restore(
+        self,
+        record_id: str,
+        *,
+        speed: Optional[str] = None,
+        days: Optional[int] = None,
+        notify_email: Optional[str] = None,
+        reason: ReasonArg = None,
+        reason_code: Optional[str] = None,
+        reason_text: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Bring an archived record back so it can be read."""
+        body = {k: v for k, v in {"speed": speed, "days": days, "notify_email": notify_email}.items() if v is not None}
+        r = self._http.request(
+            "POST",
+            f"/folio/records/{_seg(record_id, 'record_id')}/restore",
+            json_body=body,
+            headers=_reason_headers(reason, reason_code, reason_text),
+        )
+        return r.json()
+
+    def restore_status(self, record_id: str) -> Dict[str, Any]:
+        """Where the record is kept, and how its restore is going."""
+        return self._http.request("GET", f"/folio/records/{_seg(record_id, 'record_id')}/restore").json()
 
     def custody(self, record_id: str) -> CustodyReport:
         """Everything that has happened to the record since it was filed, with a fresh integrity check."""
@@ -749,6 +795,28 @@ class Folders:
             body["subject"] = subject
         return Folder.from_dict(self._http.request("POST", "/folio/folders", json_body=body).json())
 
+    def get(self, path: str) -> Dict[str, Any]:
+        """A folder, with its protection, holds and counts."""
+        return self._http.request("GET", "/folio/folders/detail", params={"path": path}).json()
+
+    def protect(self, folder: str, *, reason_code: str, reason_text: Optional[str] = None) -> Dict[str, Any]:
+        """Protect a folder, so moving records out or deleting needs a second person."""
+        body = {"folder": folder, **_why(reason_code, reason_text)}
+        return self._http.request("POST", "/folio/folders/protect", json_body=body).json()
+
+    def unprotect(self, folder: str, *, reason_code: str, reason_text: Optional[str] = None) -> Approval:
+        """Ask to take a folder's protection off; a colleague approves it."""
+        body = {"folder": folder, **_why(reason_code, reason_text)}
+        return Approval.from_dict(self._http.request("POST", "/folio/folders/unprotect", json_body=body).json())
+
+    def rename(
+        self, path: str, name: str, *, reason_code: str, reason_text: Optional[str] = None
+    ) -> Union[Dict[str, Any], Approval]:
+        """Rename a folder; a protected one returns a pending ``Approval``."""
+        body = {"path": path, "name": name, **_why(reason_code, reason_text)}
+        r = self._http.request("POST", "/folio/folders/rename", json_body=body)
+        return Approval.from_dict(r.json()) if r.status == 202 else r.json()
+
 
 class Ledger:
     """The ledger: every filing, view, change and refusal, chained by hash."""
@@ -865,11 +933,15 @@ class Webhooks:
         self._http.request("DELETE", f"/folio/webhooks/{_seg(wid, 'webhook')}")
 
 
-class HostedFolio:
+class HostedFolio(Storage):
     """Folio through the API."""
 
     def __init__(self, http: Transport) -> None:
         self._http = http
+        self.uploads = Uploads(http)
+        self.exports = Exports(http, _reason_headers)
+        self.pins = Pins(http)
+        self.imports = Imports(http)
         self.records = Records(http)
         self.filings = Filings(http)
         self.reasons = Reasons(http)
@@ -879,7 +951,7 @@ class HostedFolio:
         self.folders = Folders(http)
         self.ledger = Ledger(http)
         self.erasure = Erasure(http)
-        self.webhooks = Webhooks(http)
+        self.webhooks = ProductWebhooks(http, "/folio/webhooks")
 
     def search(
         self,

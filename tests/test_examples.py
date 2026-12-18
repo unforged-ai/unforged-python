@@ -36,6 +36,9 @@ FILES = {
     "references/cust-88/card.png": PNG,
     "references/cust-88/passport.pdf": PDF,
     "blank-claim-form.png": PNG,
+    "statement.pdf": PDF,
+    "payslip.pdf": PDF,
+    "edited-statement.pdf": b"%PDF-1.7 edited",
     "batch.csv": b"file,subject,reference\napplication.pdf,cust-88,APP-1\nforged-application.pdf,cust-88,APP-2\n",
 }
 
@@ -59,6 +62,12 @@ ONLINE = [
     ("both/33_folder_to_csv_report.py", ["documents", "card.png", "report.csv"], "wrote report.csv"),
     ("both/34_route_by_decision.py", ["forged-application.pdf", "cust-88"], "FAILED: stop and investigate"),
     ("both/35_give_licence.py", ["Leeds branch", "leeds.lic", "14", "nib"], "Leeds branch can use it from"),
+    ("loupe/70_loupe_quickstart.py", ["statement.pdf"], "approved"),
+    ("loupe/70_loupe_quickstart.py", ["edited-statement.pdf"], "REJECT: look at it"),
+    ("loupe/71_loupe_what_they_told_you.py", ["statement.pdf", "payslip.pdf"], "AUTO_APPROVE"),
+    ("loupe/72_loupe_review_queue.py", [], "marked as fraud"),
+    ("loupe/73_loupe_cases.py", ["edited-statement.pdf", "statement.pdf"], "decided after 2 rounds"),
+    ("loupe/74_loupe_upload_link.py", ["maya@example.com"], "sent https://"),
 ]
 HOSTED_ONLY = [
     ("folio/40_folio_quickstart.py", ["contract.pdf", "clients/okafor"], "read back intact"),
@@ -125,6 +134,7 @@ class ExamplesTest(unittest.TestCase):
             try:
                 client = Unforged(api_key="test", base_url=url)
                 client.nib.enrol("cust-88", {"card": PNG, "passport": PDF})
+                client.loupe.checks.create([b"%PDF-1.7 edited"])
                 self.check(path, args, expect, {"UNFORGED_BASE_URL": url, "UNFORGED_API_KEY": "test"})
             finally:
                 server.shutdown()
