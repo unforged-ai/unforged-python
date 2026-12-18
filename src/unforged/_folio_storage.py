@@ -7,6 +7,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from . import errors
@@ -95,6 +96,16 @@ def _clean(d: Mapping[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in d.items() if v is not None and v != []}
 
 
+def _local_file(path: Union[str, "os.PathLike[str]"]) -> Path:
+    try:
+        local = Path(os.fspath(path)).resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise errors.InvalidRequestError("couldn't find the file to upload", code="file_not_found") from None
+    if not local.is_file():
+        raise errors.InvalidRequestError("only a single file can be uploaded, not a folder", code="not_a_file")
+    return local
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         return None
@@ -123,12 +134,12 @@ class Uploads:
         timeout: float = 600.0,
     ) -> Receipt:
         """File a large document from disk in parts, and wait until it's filed."""
-        path = os.fspath(path)
-        size = os.path.getsize(path)
+        local = _local_file(path)
+        size = local.stat().st_size
         body = _clean(
             {
                 "folder": folder,
-                "name": name or os.path.basename(path),
+                "name": name or local.name,
                 "class": retention_class,
                 "matter": matter,
                 "subject": subject,
@@ -143,7 +154,7 @@ class Uploads:
             self._http.request("POST", "/folio/uploads", json_body=body, idempotency_key=idempotency_key).json(),
         )
         try:
-            parts, whole = self._send_parts(up, path)
+            parts, whole = self._send_parts(up, local)
         except BaseException:
             try:
                 self.stop(up.id)
@@ -166,10 +177,10 @@ class Uploads:
             raise errors.InvalidRequestError(up.error or "the upload wasn't filed; please try again", code=up.state)
         return Receipt.from_dict({"record_id": up.record_id, "sha256": whole, "size": size})
 
-    def _send_parts(self, up: Upload, path: str) -> Tuple[List[Dict[str, Any]], str]:
+    def _send_parts(self, up: Upload, local: Path) -> Tuple[List[Dict[str, Any]], str]:
         whole = hashlib.sha256()
         done: List[Dict[str, Any]] = []
-        with open(path, "rb") as fh:
+        with local.open("rb") as fh:
             for number in range(1, max(up.part_count, 1) + 1):
                 data = fh.read(max(up.part_size, 1))
                 whole.update(data)
